@@ -114,7 +114,7 @@ export default function GrowthCommandCenter() {
   ]);
 
   // Trigger Growth Scientist Agent Loop (WOW #1 Demo)
-  const triggerGrowthAgent = async (discountPercent: float = 0.0) => {
+  const triggerGrowthAgent = async (discountPercent: number = 0.0) => {
     setIsAgentRunning(true);
     setAgentActivity(prev => [
       ...prev,
@@ -417,8 +417,16 @@ export default function GrowthCommandCenter() {
                       )}
 
                       <div>
-                        <h3 className="text-sm font-bold text-white">{dec.proposal_name}</h3>
-                        <p className="text-xs text-slate-400">{dec.requested_action}</p>
+                        <h3 className="text-sm font-bold text-white">
+                          {dec.proposal_name || (typeof dec.requested_action === 'object' ? dec.requested_action?.name : 'Agent Experiment Proposal')}
+                        </h3>
+                        <p className="text-xs text-slate-400">
+                          {typeof dec.requested_action === 'string'
+                            ? dec.requested_action
+                            : typeof dec.requested_action === 'object' && dec.requested_action !== null
+                            ? `${dec.requested_action.type || 'Experiment'} for segment: ${dec.requested_action.target_segment_id || 'all'}`
+                            : 'Agent Action Proposal'}
+                        </p>
                       </div>
                     </div>
 
