@@ -16,13 +16,15 @@ async def run_agent(
     merchant_id: str = Body("mer_demo_growthos", embed=True),
     requested_discount_percent: float = Body(0.0, embed=True),
     requested_opp_type: Optional[str] = Body(None, embed=True),
+    enable_adaptive_recovery: bool = Body(False, embed=True),
     db: AsyncSession = Depends(get_db)
 ):
     graph = GrowthScientistGraph(db)
     final_state = await graph.run(
         merchant_id=merchant_id,
         requested_discount_percent=requested_discount_percent,
-        requested_opp_type=requested_opp_type
+        requested_opp_type=requested_opp_type,
+        enable_adaptive_recovery=enable_adaptive_recovery
     )
     return {
         "status": final_state.get("status"),

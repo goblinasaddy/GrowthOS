@@ -27,6 +27,8 @@ class AgentState(TypedDict):
     requested_discount_percent: Optional[float]
     requested_traffic_percent: Optional[float]
     requested_opp_type: Optional[str]
+    adaptation_count: Optional[int]
+    enable_adaptive_recovery: Optional[bool]
 
 class GrowthScientistGraph:
     """
@@ -40,7 +42,8 @@ class GrowthScientistGraph:
     → estimate_economic_impact
     → design_experiment
     → firewall_check
-       ├─ BLOCK → explain_block
+       ├─ BLOCK (if recovery enabled & count < 1) → adapt_proposal → estimate_economic_impact
+       ├─ BLOCK (final) → explain_block
        ├─ HUMAN_REVIEW → await_approval
        └─ APPROVE → execute_experiment
             → evaluate_outcomes
@@ -61,6 +64,7 @@ class GrowthScientistGraph:
         builder.add_node("estimate_economic_impact", self.node_estimate_economic_impact)
         builder.add_node("design_experiment", self.node_design_experiment)
         builder.add_node("firewall_check", self.node_firewall_check)
+        builder.add_node("adapt_proposal", self.node_adapt_proposal)
         builder.add_node("explain_block", self.node_explain_block)
         builder.add_node("execute_experiment", self.node_execute_experiment)
         builder.add_node("evaluate_outcomes", self.node_evaluate_outcomes)
@@ -74,12 +78,14 @@ class GrowthScientistGraph:
         builder.add_edge("generate_hypothesis", "estimate_economic_impact")
         builder.add_edge("estimate_economic_impact", "design_experiment")
         builder.add_edge("design_experiment", "firewall_check")
+        builder.add_edge("adapt_proposal", "estimate_economic_impact")
 
         # Conditional Firewall Branching
         builder.add_conditional_edges(
             "firewall_check",
             self.route_firewall_decision,
             {
+                "ADAPT": "adapt_proposal",
                 "BLOCK": "explain_block",
                 "APPROVE": "execute_experiment",
                 "HUMAN_REVIEW": END
@@ -96,6 +102,13 @@ class GrowthScientistGraph:
     def route_firewall_decision(self, state: AgentState) -> str:
         fw_dec = state.get("firewall_decision", {})
         decision = fw_dec.get("decision", "BLOCK")
+        count = int(state.get("adaptation_count") or 0)
+        recovery_enabled = bool(state.get("enable_adaptive_recovery", False))
+        
+        if decision == "BLOCK" and recovery_enabled and count < 1:
+            logger.info("Firewall decision BLOCKED. Routing to adapt_proposal node for dynamic recovery.")
+            return "ADAPT"
+
         logger.info(f"Firewall routing decision: {decision}")
         return decision
 
@@ -183,7 +196,7 @@ class GrowthScientistGraph:
                 experiment_type="discount_optimization",
                 target_traffic_count=5000,
                 baseline_conversion=0.0410,
-                expected_conversion_uplift_percent=18.0 if discount_pct <= 10.0 else 35.0,
+                expected_conversion_uplift_percent=40.0 if discount_pct <= 10.0 else 15.0,
                 average_order_value=4000.0,
                 average_margin_percent=35.0,
                 discount_percent=discount_pct
@@ -276,6 +289,40 @@ class GrowthScientistGraph:
         }
         return {"final_recommendation": explanation, "status": "BLOCKED", "activity_log": state["activity_log"] + [log_entry]}
 
+    async def node_adapt_proposal(self, state: AgentState) -> Dict[str, Any]:
+        logger.info("Agent Step: adapt_proposal (Dynamic Agent Recovery Loop)")
+        fw = state.get("firewall_decision", {})
+        rules = fw.get("rules_evaluated", [])
+        
+        # Extract violated policy constraints dynamically
+        failed_rules = [r for r in rules if not r.get("passed")]
+        
+        adapted_discount = 8.0 # default baseline
+        for r in failed_rules:
+            if r.get("rule") == "MAX_DISCOUNT":
+                allowed_val = str(r.get("allowed", "10.0%")).replace("%", "").strip()
+                try:
+                    policy_ceiling = float(allowed_val)
+                    # Dynamically compute compliant discount: 2% below policy ceiling
+                    adapted_discount = max(1.0, policy_ceiling - 2.0)
+                except ValueError:
+                    adapted_discount = 8.0
+
+        logger.info(f"Agent dynamically adapted proposal based on Firewall policy constraint: requested discount set to {adapted_discount:.1f}%")
+        
+        count = int(state.get("adaptation_count") or 0) + 1
+        log_entry = {
+            "timestamp": "14:32:06",
+            "step": "adapt_proposal",
+            "message": f"Agent Firewall rejected initial proposal ({', '.join([r['message'] for r in failed_rules])}). Dynamically adapted requested discount to compliant {adapted_discount:.1f}% based on policy constraint."
+        }
+        
+        return {
+            "requested_discount_percent": adapted_discount,
+            "adaptation_count": count,
+            "activity_log": state["activity_log"] + [log_entry]
+        }
+
     async def node_execute_experiment(self, state: AgentState) -> Dict[str, Any]:
         logger.info("Agent Step: execute_experiment")
         fw = state["firewall_decision"]
@@ -323,7 +370,8 @@ class GrowthScientistGraph:
         merchant_id: str,
         requested_discount_percent: float = 0.0,
         requested_traffic_percent: float = 20.0,
-        requested_opp_type: Optional[str] = None
+        requested_opp_type: Optional[str] = None,
+        enable_adaptive_recovery: bool = False
     ) -> Dict[str, Any]:
         correlation_id = f"growth_run_{uuid.uuid4().hex[:12]}"
         
@@ -341,13 +389,13 @@ class GrowthScientistGraph:
             "experiment_result": None,
             "final_recommendation": None,
             "status": "RUNNING",
-            "activity_log": []
+            "activity_log": [],
+            "requested_discount_percent": requested_discount_percent,
+            "requested_traffic_percent": requested_traffic_percent,
+            "requested_opp_type": requested_opp_type,
+            "adaptation_count": 0,
+            "enable_adaptive_recovery": enable_adaptive_recovery
         }
-        
-        initial_state["requested_discount_percent"] = requested_discount_percent
-        initial_state["requested_traffic_percent"] = requested_traffic_percent
-        if requested_opp_type:
-            initial_state["requested_opp_type"] = requested_opp_type
 
         # Save run record
         run_record = AgentRun(

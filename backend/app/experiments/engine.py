@@ -41,10 +41,32 @@ class ExperimentEngine:
         if not decision:
             raise ValueError(f"Unauthorized experiment execution attempt. Invalid or unapproved auth token: {auth_token}")
         
+        # 2. Check if token already consumed (Single-use security protection)
+        if decision.is_consumed:
+            raise ValueError(f"Replay attack rejected. Authorization token {auth_token} has already been consumed at {decision.consumed_at}.")
+
+        # 3. Check expiration
         if decision.expires_at:
             exp_at = decision.expires_at if decision.expires_at.tzinfo else decision.expires_at.replace(tzinfo=timezone.utc)
             if exp_at < now:
                 raise ValueError(f"Authorization token {auth_token} has expired.")
+
+        # 4. Verify proposal mismatch (Anti-tampering security protection)
+        req_action = decision.requested_action or {}
+        sub_proposal_id = getattr(proposal, "proposal_id", None)
+        if sub_proposal_id and decision.proposal_id and sub_proposal_id != decision.proposal_id:
+            raise ValueError(f"Proposal mismatch: Submitted proposal_id {sub_proposal_id} does not match authorized proposal_id {decision.proposal_id}.")
+        
+        # Verify requested parameters match decision parameters
+        req_variant = req_action.get("variant_definition", {})
+        sub_variant = proposal.variant_definition or {}
+        if req_variant.get("discount_percent") != sub_variant.get("discount_percent"):
+            raise ValueError("Proposal mismatch: Submitted discount_percent does not match authorized discount_percent.")
+
+        # Mark token as consumed
+        decision.is_consumed = True
+        decision.consumed_at = now
+        db.add(decision)
 
         exp_id = f"exp_{uuid.uuid4().hex[:12]}"
         

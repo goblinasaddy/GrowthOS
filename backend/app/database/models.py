@@ -226,6 +226,8 @@ class FirewallDecision(Base):
     policy_version: Mapped[int] = mapped_column(Integer, default=1)
     auth_token: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_consumed: Mapped[bool] = mapped_column(Boolean, default=False)
+    consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
 
 class AuditLog(Base):
