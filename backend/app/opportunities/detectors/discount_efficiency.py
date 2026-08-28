@@ -37,9 +37,18 @@ class DiscountEfficiencyDetector(BaseOpportunityDetector):
                 segment_id=seg_id,
                 observation=f"High-intent cart abandoners in '{seg_id}' show dropoff prior to payment completion. Moderate targeted discount can recover high-margin conversion.",
                 evidence_summary={
+                    "detector": "DiscountEfficiencyDetector",
+                    "target_segment": seg_id,
                     "total_traffic": total_traffic,
                     "baseline_conversion": conv_stats.get("conversion_rate", 0.041),
-                    "target_segment": seg_id
+                    "abandonment_rate": round(1.0 - conv_stats.get("conversion_rate", 0.041), 3),
+                    "proposed_discount": "10.0% targeted cart recovery discount",
+                    "expected_incremental_revenue": round(est.expected_incremental_revenue, 2),
+                    "expected_incremental_profit": round(est.expected_incremental_profit, 2),
+                    "confidence": 0.82,
+                    "risk": 0.20,
+                    "effort": 1.2,
+                    "firewall_constraints": "Max Discount <= 10.0%, Net Margin >= 12.0%"
                 },
                 root_cause_hypothesis="Price sensitivity at checkout causes high-intent users to abandon cart; a 10% targeted discount incentivizes immediate conversion while preserving net margin.",
                 proposed_interventions=[

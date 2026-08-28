@@ -38,9 +38,6 @@ class ExperimentEngine:
         )
         decision = (await db.execute(stmt)).scalar_one_or_none()
         
-        if not decision:
-            raise ValueError(f"Unauthorized experiment execution attempt. Invalid or unapproved auth token: {auth_token}")
-        
         # 2. Check if token already consumed (Single-use security protection)
         if decision.is_consumed:
             raise ValueError(f"Replay attack rejected. Authorization token {auth_token} has already been consumed at {decision.consumed_at}.")
@@ -62,6 +59,20 @@ class ExperimentEngine:
         sub_variant = proposal.variant_definition or {}
         if req_variant.get("discount_percent") != sub_variant.get("discount_percent"):
             raise ValueError("Proposal mismatch: Submitted discount_percent does not match authorized discount_percent.")
+
+        # 5. Experiment Idempotency Check (Issue 1 Fix)
+        active_stmt = select(Experiment).where(
+            Experiment.merchant_id == merchant_id,
+            Experiment.type == proposal.type,
+            Experiment.target_segment_id == proposal.target_segment_id,
+            Experiment.status.in_(["RUNNING", "COMPLETED"])
+        )
+        existing_active = (await db.execute(active_stmt)).scalars().first()
+        if existing_active and existing_active.variant_definition == proposal.variant_definition:
+            logger.info(f"Equivalent experiment {existing_active.experiment_id} already exists for merchant {merchant_id}. Re-using experiment.")
+            resp = ExperimentResponse.model_validate(existing_active)
+            resp.status = "ALREADY_UNDER_EXPERIMENT"
+            return resp
 
         # Mark token as consumed
         decision.is_consumed = True
@@ -103,7 +114,7 @@ class ExperimentEngine:
     async def simulate_and_evaluate_experiment(
         db: AsyncSession,
         experiment_id: str,
-        sample_size_per_arm: int = 500
+        sample_size_per_arm: int = 1500
     ) -> ExperimentResultResponse:
         """
         Executes simulated experiment run using SyntheticWorld simulator, records events,

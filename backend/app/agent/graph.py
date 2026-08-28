@@ -331,10 +331,15 @@ class GrowthScientistGraph:
         
         exec_res = await GrowthScientistTools.execute_experiment(self.db, state["merchant_id"], proposal, auth_token)
         
+        if exec_res.get("status") == "ALREADY_UNDER_EXPERIMENT":
+            msg = f"Equivalent active experiment {exec_res['experiment_id']} is already running for target segment '{proposal.target_segment_id}'. Re-using active experiment."
+        else:
+            msg = f"Experiment {exec_res['experiment_id']} launched successfully."
+            
         log_entry = {
             "timestamp": "14:32:07",
             "step": "execute_experiment",
-            "message": f"Experiment {exec_res['experiment_id']} launched successfully."
+            "message": msg
         }
         return {"execution_result": exec_res, "activity_log": state["activity_log"] + [log_entry]}
 
